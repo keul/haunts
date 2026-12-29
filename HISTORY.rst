@@ -4,7 +4,8 @@ History
 0.9.1 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- Report empty header rows and missing columns by sheet and configured name.
+  Check sync output columns before changing calendar events.
 
 
 0.9.0 (2026-11-10)

@@ -15,7 +15,7 @@ from . import actions
 from .calendars import LOCAL_TIMEZONE
 from .credentials import get_credentials
 from .ini import get
-from .spreadsheet import ORIGIN_TIME, get_col, get_headers
+from .spreadsheet import ORIGIN_TIME, column_name, get_col, get_headers
 
 # If scopes are modified, delete the sheets-token file
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
@@ -82,7 +82,10 @@ def print_report(report, days=[], projects=[], overtime=False):
 
 def create_report(sheet, sheet_name, data, overtime=False, filter=None):
     """Create a time consumption report from a sheet."""
-    headers_id = get_headers(sheet, sheet_name, indexes=True)
+    required = ["Date", "Project", "Spent", "Action"]
+    if filter:
+        required.append("Activity")
+    headers_id = get_headers(sheet, sheet_name, indexes=True, required=required)
     overtime_from = get("OVERTIME_FROM", default=False)
 
     dates = {}
@@ -95,11 +98,11 @@ def create_report(sheet, sheet_name, data, overtime=False, filter=None):
         )
         sys.exit(1)
 
-    for y, row in enumerate(data["values"]):
+    for y, row in enumerate(data.get("values", [])):
 
         action = ""
         try:
-            action = row[headers_id["Action"]]
+            action = row[headers_id[column_name("Action")]]
         except IndexError:
             # We have no action defined
             pass
@@ -171,7 +174,7 @@ def create_report(sheet, sheet_name, data, overtime=False, filter=None):
                 prog_stats["full_day"] = True
 
         # Filter defined, but it doesn't match
-        if filter and filter not in get_col(row, headers_id["Activity"], ""):
+        if filter and filter not in get_col(row, headers_id[column_name("Activity")], ""):
             prog_stats["ignore"] = True
 
         date_stats["projects"][project] = prog_stats

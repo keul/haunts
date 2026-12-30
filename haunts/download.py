@@ -28,24 +28,31 @@ class ConfigurationError(Exception):
 
 
 def filter_my_events(events):
-    """
-    Take a list of Google Calendar events and returns events created by USER_EMAIL
-    or events that have USER_EMAIL in the attendees list.
+    """Keep Google events the user organizes or may be attending.
 
-    Exclude events where the user has declined the invitation: events answered with "maybe"
-    are read, to be reviewed later in the sheet.
+    An explicit RSVP takes precedence over being the organizer. Events
+    without guests can also be identified by their creator.
     """
-    USER_EMAIL = get("USER_EMAIL")
-    if USER_EMAIL is None:
+    user_email = get("USER_EMAIL")
+    if user_email is None:
         raise KeyError("USER_EMAIL not set in configuration")
+    user_email = user_email.casefold()
+
+    def is_me(person):
+        email = person.get("email")
+        return bool(email) and email.casefold() == user_email
+
     for event in events:
-        if event.get("creator", {}).get("email") == USER_EMAIL and event.get("attendees", []) == []:
+        attendees = event.get("attendees", [])
+        attendee = next((a for a in attendees if is_me(a)), None)
+        if attendee is not None:
+            answer = attendee.get("responseStatus")
+            if answer in ("accepted", "tentative", "needsAction"):
+                yield event
+        elif is_me(event.get("organizer", {})):
+            # Google can list guests without listing the organizer.
             yield event
-        elif USER_EMAIL in [
-            attendee.get("email")
-            for attendee in event.get("attendees", [])
-            if attendee.get("responseStatus") in ["accepted", "tentative", "needsAction"]
-        ]:
+        elif not attendees and is_me(event.get("creator", {})):
             yield event
 
 

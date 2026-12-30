@@ -102,6 +102,10 @@ To *read* events for a specific date from all configured calendar and write them
 
    haunts --execute read -d 2023-05-15 May
 
+For Google Calendar, ``read`` includes events you organize even if only the guests
+appear in the attendee list. If you are listed and declined, the event is skipped.
+This applies to both timed and all-day events.
+
 How it works
 ------------
 

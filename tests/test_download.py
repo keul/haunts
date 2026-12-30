@@ -81,6 +81,41 @@ class TestGetReadServices(unittest.TestCase):
 
 
 class TestFilterMyEvents(unittest.TestCase):
+    def filtered(self, events):
+        fake = config(USER_EMAIL="me@bopen.eu")
+        with mock.patch("haunts.download.get", fake):
+            return list(download.filter_my_events(events))
+
+    def test_all_day_without_an_organizer_rsvp(self):
+        guest = {"email": "guest@bopen.eu", "responseStatus": "accepted"}
+        event = {
+            "start": {"date": "2024-04-28"},
+            "end": {"date": "2024-04-29"},
+            "creator": {"email": "assistant@bopen.eu"},
+            "organizer": {"email": "me@bopen.eu"},
+        }
+        invited = {**event, "attendees": [guest]}
+        shared = {**invited, "organizer": {"email": "team@bopen.eu"}}
+        actual = self.filtered([invited, event, shared])
+        self.assertEqual(actual, [invited, event])
+
+    def test_organizer_answer_takes_precedence(self):
+        def event(status):
+            rsvp = {"email": "Me@bopen.eu", "responseStatus": status}
+            return {"organizer": {"email": "me@bopen.eu"}, "attendees": [rsvp]}
+
+        actual = self.filtered([event("declined"), event("accepted")])
+        self.assertEqual(actual, [event("accepted")])
+
+    def test_email_case_is_ignored_across_roles(self):
+        guest = {"email": "me@BOPEN.EU", "responseStatus": "tentative"}
+        events = [
+            {"creator": {"email": "Me@bopen.eu"}},
+            {"organizer": {"email": "me@BOPEN.eu"}},
+            {"attendees": [guest]},
+        ]
+        self.assertEqual(self.filtered(events), events)
+
     def test_answers(self):
         def event(id, status):
             return {
@@ -97,11 +132,10 @@ class TestFilterMyEvents(unittest.TestCase):
             {"id": "mine", "creator": {"email": "me@bopen.eu"}},
             {"id": "not invited", "creator": {"email": "other@bopen.eu"}},
         ]
-        with mock.patch("haunts.download.get", config(USER_EMAIL="me@bopen.eu")):
-            self.assertEqual(
-                [e["id"] for e in download.filter_my_events(events)],
-                ["accepted", "tentative", "needsAction", "mine"],
-            )
+        self.assertEqual(
+            [e["id"] for e in self.filtered(events)],
+            ["accepted", "tentative", "needsAction", "mine"],
+        )
 
 
 class TestDescribeTiming(unittest.TestCase):

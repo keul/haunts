@@ -4,7 +4,8 @@ History
 0.9.1 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- ``read`` now includes Google events you organize, including all-day events
+  where Google lists only your guests. Explicit declines are still skipped.
 
 
 0.9.0 (2026-11-10)

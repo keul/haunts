@@ -125,6 +125,11 @@ Sheet definition
 The referenced sheet must contains a set of columns. Headers names are important but orders matters not.
 Any additional columns will be ignored.
 
+If row 1 is empty or a heading needed by the command is missing, haunts names the
+sheet and the problem in the error message. Check the headings against any custom
+column names in ``haunts.ini``. Sync checks both input and output headings before
+creating or deleting calendar events.
+
 An `example sheet
 <https://docs.google.com/spreadsheets/d/18ADhaNhEyr05cyNqXU-o-V4ialrzW9CS3XiFLM-glT4/edit#gid=998726384>`_ is provided.
 

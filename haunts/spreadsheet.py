@@ -24,28 +24,52 @@ def get_col(row, index, default=None):
         return default
 
 
-def get_headers(sheet, month, indexes=False):
-    """Scan headers of a month and returns a structure that assign headers names to indexes"""
+def column_name(default):
+    """Return the configured title for a monthly sheet column."""
+    return get(default.upper().replace(" ", "_") + "_COLUMN_NAME", default)
+
+
+def column_letters(index):
+    """Convert a zero-based index in the A:ZZ range to its Sheets column name."""
+    prefix, letter = divmod(index, 26)
+    return (string.ascii_uppercase[prefix - 1] if prefix else "") + string.ascii_uppercase[letter]
+
+
+def get_headers(sheet, month, indexes=False, required=()):
+    """Check the headers needed by this operation and return their column positions."""
     selected_month = (
         sheet.values()
         .get(spreadsheetId=get("CONTROLLER_SHEET_DOCUMENT_ID"), range=f"{month}!A1:ZZ1")
         .execute()
     )
-    values = selected_month["values"][0]
+    rows = selected_month.get("values", [])
+    if not rows or not any(str(cell).strip() for cell in rows[0]):
+        raise click.ClickException(f'Sheet "{month}" has no column headers in row 1.')
+
+    values = rows[0]
+    names = [column_name(name) for name in required]
+    missing = [name for name in names if name not in values]
+    if missing:
+        raise click.ClickException(
+            f'Sheet "{month}" is missing columns in row 1: {", ".join(missing)}. '
+            "Check the headers and column names in haunts.ini."
+        )
     if indexes:
         return {k: values.index(k) for k in values}
-    return {k: string.ascii_lowercase.upper()[values.index(k)] for k in values}
+    return {k: column_letters(values.index(k)) for k in values}
 
 
 def sync_events(config_dir, sheet, data, calendars, days, month, projects=[], allowed_actions=[]):
     """Create an event when action column is empty."""
-    headers = get_headers(sheet, month)
-    headers_id = get_headers(sheet, month, indexes=True)
+    # Validate the output columns before creating or deleting any calendar events.
+    required = ("Date", "Project", "Activity", "Details", "Spent", "Action", "Event id", "Link")
+    headers_id = get_headers(sheet, month, indexes=True, required=required)
+    headers = {name: column_letters(index) for name, index in headers_id.items()}
     last_to_time = None
     last_date = None
     warn_lines = []
 
-    for y, row in enumerate(data["values"]):
+    for y, row in enumerate(data.get("values", [])):
         action = ""
         try:
             action = row[headers_id[get("ACTION_COLUMN_NAME", "Action")]]
@@ -70,7 +94,7 @@ def sync_events(config_dir, sheet, data, calendars, days, month, projects=[], al
             )
             continue
 
-        current_date = get_col(row, headers_id["Date"])
+        current_date = get_col(row, headers_id[column_name("Date")])
         if not current_date:
             LOGGER.debug(f"No date found at line {y + 1}, skipping")
             continue
@@ -110,7 +134,7 @@ def sync_events(config_dir, sheet, data, calendars, days, month, projects=[], al
                 + Fore.BLACK
                 + (
                     f"Cannot find a calendar id associated to project "
-                    f'"{get_col(row, headers_id["Project"])}" at line {y + 2}'
+                    f'"{project}" at line {y + 2}'
                 )
                 + Style.RESET_ALL
             )
@@ -263,10 +287,8 @@ def get_calendars(sheet, ignore_alias=False, use_read_col=False):
 
 def get_calendar_col_values(sheet, month, col_name):
     """Get all events ids for a month."""
-    headers_ids = get_headers(sheet, month, indexes=True)
-    col_of_interest = headers_ids.get(col_name)
-    # transform a zero.based index to a capital letter
-    col_of_interest = string.ascii_uppercase[col_of_interest]
+    headers = get_headers(sheet, month, required=(col_name,))
+    col_of_interest = headers[column_name(col_name)]
     RANGE = f"{month}!{col_of_interest}2:{col_of_interest}"
     events = (
         sheet.values().get(spreadsheetId=get("CONTROLLER_SHEET_DOCUMENT_ID"), range=RANGE).execute()
@@ -368,7 +390,7 @@ def append_line(
     formatted_duration_col = format_duration(duration_col) if duration_col else ""
     full_day = formatted_time_col == "00:00" and formatted_duration_col == "24"
     for key, index in headers_id.items():
-        if key == "Date":
+        if key == column_name("Date"):
             values_line.append(date_col.strftime("%d/%m/%Y"))
         elif key == get("START_TIME_COLUMN_NAME", "Start time"):
             values_line.append(formatted_time_col if not full_day else "")

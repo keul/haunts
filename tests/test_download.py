@@ -1,7 +1,7 @@
 """Tests for `--execute read` services selection."""
 
 import unittest
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 from unittest import mock
 
 from haunts import download, spreadsheet
@@ -126,6 +126,94 @@ class TestDescribeTiming(unittest.TestCase):
             download.describe_timing(event, time(0, 0), timedelta(days=3)),
             "full day (3 days)",
         )
+
+
+class TestExtractEvents(unittest.TestCase):
+    def read(self, start="2025-03-11", event_ids={}, links={}):
+        """Read events of 2025-03-11, when the sheet already has lines for given ids and links.
+
+        Returns the dates of the added lines and the printed messages.
+        """
+        event = {
+            "id": "ev1",
+            "summary": "Meeting",
+            "creator": {"email": "me@bopen.eu"},
+            "start": {"date": start},
+            "end": {"date": "2025-03-12"},
+            "htmlLink": "https://calendar/ev1",
+            "calendar_id": "me@bopen.eu",
+        }
+        sheet_values = {"Event id": event_ids, "Link": links}
+        with mock.patch.multiple(
+            "haunts.download",
+            get=config(USER_EMAIL="me@bopen.eu"),
+            get_credentials=mock.Mock(),
+            build=mock.MagicMock(),
+            get_calendars=lambda *args, **kwargs: {},
+            get_calendars_names=lambda *args, **kwargs: {},
+            get_events_at=lambda *args: [event],
+            get_calendar_col_values=lambda sheet, month, col_name: sheet_values[col_name],
+            append_line=mock.DEFAULT,
+            click=mock.DEFAULT,
+        ) as mocks:
+            download.extract_events("config", "March", "2025-03-11")
+        added = [call.kwargs["date_col"] for call in mocks["append_line"].call_args_list]
+        output = "\n".join(call.args[0] for call in mocks["click"].echo.call_args_list)
+        return added, output
+
+    def test_new_event(self):
+        added, output = self.read(event_ids={"ev2": {date(2025, 3, 11)}})
+        self.assertEqual(added, [date(2025, 3, 11)])
+        self.assertNotIn("already present", output)
+
+    def test_already_present(self):
+        for dates in ({date(2025, 3, 11)}, {date(2025, 3, 10), date(2025, 3, 11)}, {None}):
+            for options in (
+                {"event_ids": {"ev1": dates}},
+                {"links": {"https://calendar/ev1": dates}},
+            ):
+                with self.subTest(**options):
+                    added, output = self.read(**options)
+                    self.assertEqual(added, [])
+                    self.assertIn("already present in the sheet. Skipping…", output)
+
+    def test_rescheduled(self):
+        for options in (
+            {"event_ids": {"ev1": {date(2025, 3, 10)}}},
+            {"links": {"https://calendar/ev1": {date(2025, 3, 10)}}},
+        ):
+            with self.subTest(**options):
+                added, output = self.read(**options)
+                self.assertEqual(added, [date(2025, 3, 11)])
+                self.assertIn("already present in the sheet at 2025-03-10.", output)
+
+    def test_started_the_day_before(self):
+        added, output = self.read(start="2025-03-10", event_ids={"ev1": {date(2025, 3, 10)}})
+        self.assertEqual(added, [])
+        self.assertIn("already present in the sheet. Skipping…", output)
+
+
+class TestGetCalendarColValues(unittest.TestCase):
+    def test_dates(self):
+        sheet = mock.MagicMock()
+        sheet.values().get().execute.side_effect = [
+            {"values": [["Date", "Project", "Event id", "Link"]]},
+            {
+                "values": [
+                    [45726, "Team", "ev1", "https://calendar/ev1"],
+                    [45726, "Lunch"],
+                    [],
+                    [45727.5, "Team", "ev1"],
+                    ["", "Team", "ev2"],
+                    ["11/03/2025", "Team", "ev3"],
+                ]
+            },
+        ]
+        with mock.patch("haunts.spreadsheet.get", config(CONTROLLER_SHEET_DOCUMENT_ID="x")):
+            self.assertEqual(
+                spreadsheet.get_calendar_col_values(sheet, "March", "Event id"),
+                {"ev1": {date(2025, 3, 10), date(2025, 3, 11)}, "ev2": {None}, "ev3": {None}},
+            )
 
 
 class TestGetCalendarsById(unittest.TestCase):

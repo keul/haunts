@@ -262,17 +262,34 @@ def get_calendars(sheet, ignore_alias=False, use_read_col=False):
 
 
 def get_calendar_col_values(sheet, month, col_name):
-    """Get all events ids for a month."""
+    """Map values in a column of a month to the dates of the lines where they are found.
+
+    Lines without a valid date are reported as None.
+    """
     headers_ids = get_headers(sheet, month, indexes=True)
-    col_of_interest = headers_ids.get(col_name)
-    # transform a zero.based index to a capital letter
-    col_of_interest = string.ascii_uppercase[col_of_interest]
-    RANGE = f"{month}!{col_of_interest}2:{col_of_interest}"
-    events = (
-        sheet.values().get(spreadsheetId=get("CONTROLLER_SHEET_DOCUMENT_ID"), range=RANGE).execute()
+    col_of_interest = headers_ids[col_name]
+    date_col = headers_ids[get("DATE_COLUMN_NAME", "Date")]
+    lines = (
+        sheet.values()
+        .get(
+            spreadsheetId=get("CONTROLLER_SHEET_DOCUMENT_ID"),
+            range=f"{month}!A2:ZZ",
+            valueRenderOption="UNFORMATTED_VALUE",
+        )
+        .execute()
     )
-    values = events.get("values", [])
-    return [e[0] for e in values if e]
+    values = {}
+    for line in lines.get("values", []):
+        value = get_col(line, col_of_interest)
+        if not value:
+            continue
+        date = get_col(line, date_col)
+        if isinstance(date, (int, float)):
+            date = (ORIGIN_TIME + datetime.timedelta(days=date)).date()
+        else:
+            date = None
+        values.setdefault(value, set()).add(date)
+    return values
 
 
 def get_calendars_names(sheet, flat=True):

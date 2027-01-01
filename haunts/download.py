@@ -235,8 +235,8 @@ def extract_events(config_dir, sheet, day, services=(GOOGLE,)):
     # Proton events are always copied to Google Calendar later by `sync`, like linked calendars
     calendar_names[proton.PROTON_CATCH_ALL] = {"alias": "???", "is_linked": True}
 
-    # Get a list of all events ids already present in the sheet
-    # This to prevent adding the same event multiple times
+    # Get all events ids already present in the sheet, with the dates where they are found
+    # This to prevent adding the same event multiple times at the same date
     all_sheet_events = get_calendar_col_values(sheet_service, sheet, "Event id")
     all_sheet_event_urls = get_calendar_col_values(sheet_service, sheet, "Link")
 
@@ -254,7 +254,9 @@ def extract_events(config_dir, sheet, day, services=(GOOGLE,)):
         start_time = datetime.fromisoformat(start).time()
         duration = datetime.fromisoformat(end) - datetime.fromisoformat(start)
         event_id = event["id"] if not is_linked else ""
-        if event_id and event_id in all_sheet_events:
+        event_dates = all_sheet_events.get(event_id, set())
+        # None is for lines without a valid date: we can't compare it, so don't add the event again
+        if event_dates & {start_date, None}:
             click.echo(
                 Back.YELLOW
                 + Fore.BLACK
@@ -266,7 +268,8 @@ def extract_events(config_dir, sheet, day, services=(GOOGLE,)):
             )
             continue
         event_link = event.get("htmlLink", "")
-        if event_link and event_link in all_sheet_event_urls:
+        event_link_dates = all_sheet_event_urls.get(event_link, set())
+        if event_link_dates & {start_date, None}:
             click.echo(
                 Back.YELLOW
                 + Fore.BLACK
@@ -279,6 +282,18 @@ def extract_events(config_dir, sheet, day, services=(GOOGLE,)):
                 + Style.RESET_ALL
             )
             continue
+        other_dates = event_dates | event_link_dates
+        if other_dates:
+            click.echo(
+                Back.YELLOW
+                + Fore.BLACK
+                + (
+                    f"Event {event_summary} (from {event.get('source', 'Google')}) "
+                    f"already present in the sheet at {', '.join(map(str, sorted(other_dates)))}. "
+                    "If it has been rescheduled, remove the old line"
+                )
+                + Style.RESET_ALL
+            )
         click.echo(
             f"Adding new event {event_summary} ({project} - from {event.get('source', 'Google')}) "
             f"{describe_timing(event, start_time, duration)} to selected sheet"

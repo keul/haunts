@@ -4,7 +4,8 @@ History
 0.9.1 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- ``--execute read`` checks if an event is already in the sheet at the same date. An event found at
+  another date (because it was rescheduled) is now added, with a warning about the old line
 
 
 0.9.0 (2026-11-10)
